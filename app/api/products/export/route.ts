@@ -53,35 +53,54 @@ export async function POST(req: NextRequest) {
 
   const buffer = await file.arrayBuffer()
   const wb = XLSX.read(buffer, { type: 'array' })
-  // Use first sheet named "ALL PRODUCTS" if exists, else first sheet
-  const targetSheet = wb.SheetNames.find(n => n.toUpperCase().includes('ALL PRODUCTS')) ?? wb.SheetNames[0]
+
+  // Pick "ALL PRODUCTS" sheet if present, else first sheet
+  const targetSheet =
+    wb.SheetNames.find(n => n.toUpperCase().includes('ALL PRODUCTS')) ??
+    wb.SheetNames[0]
   const ws = wb.Sheets[targetSheet]
   const rows = XLSX.utils.sheet_to_json(ws) as any[]
 
   let imported = 0
   const errors: string[] = []
 
+  // Insert in batches of 50 for speed
+  const batch: any[] = []
+
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]
-    try {
-      const product = {
-        name: String(row['Product Name'] || row.name || '').trim(),
-        sku: String(row.SKU || row.sku || '').trim() || null,
-        company: String(row.Company || row.company || '').trim() || null,
-        category: String(row.Category || row.category || '').trim() || null,
-        mrp: parseFloat(row.MRP || row.mrp || 0),
-        purchase_price: parseFloat(row['Purchase Price'] || row.purchase_price || 0),
-        profit_percentage: parseFloat(row['Profit %'] || row.profit_percentage || 0),
-        quantity: parseInt(row.Quantity || row.quantity || 0),
-        unit: String(row.Unit || row.unit || 'pcs').trim(),
-        low_stock_threshold: parseInt(row['Low Stock Threshold'] || row.low_stock_threshold || 5),
-        description: String(row.Description || row.description || '').trim() || null,
-      }
-      if (!product.name) { errors.push(`Row ${i + 2}: Missing product name`); continue }
-      await supabaseAdmin.from('products').upsert(product, { onConflict: 'sku' })
-      imported++
-    } catch (err: any) {
-      errors.push(`Row ${i + 2}: ${err.message}`)
+    const name = String(row['Product Name'] || row.name || '').trim()
+    if (!name) {
+      errors.push(`Row ${i + 2}: Missing product name`)
+      continue
+    }
+
+    const sku = String(row.SKU || row.sku || '').trim() || null
+
+    batch.push({
+      name,
+      sku,
+      company:             String(row.Company   || row.company   || '').trim() || null,
+      category:            String(row.Category  || row.category  || '').trim() || null,
+      mrp:                 parseFloat(row.MRP            ?? row.mrp            ?? 0) || 0,
+      purchase_price:      parseFloat(row['Purchase Price'] ?? row.purchase_price ?? 0) || 0,
+      profit_percentage:   parseFloat(row['Profit %']     ?? row.profit_percentage ?? 0) || 0,
+      quantity:            parseInt  (row.Quantity        ?? row.quantity        ?? 0) || 0,
+      unit:                String(row.Unit || row.unit || 'pcs').trim(),
+      low_stock_threshold: parseInt  (row['Low Stock Threshold'] ?? row.low_stock_threshold ?? 5) || 5,
+      description:         String(row.Description || row.description || '').trim() || null,
+      is_active: true,
+    })
+  }
+
+  // Batch insert in chunks of 50
+  for (let i = 0; i < batch.length; i += 50) {
+    const chunk = batch.slice(i, i + 50)
+    const { error } = await supabaseAdmin.from('products').insert(chunk)
+    if (error) {
+      errors.push(`Batch ${Math.floor(i / 50) + 1}: ${error.message}`)
+    } else {
+      imported += chunk.length
     }
   }
 
