@@ -143,8 +143,12 @@ export default function InventoryPage() {
 
   useEffect(() => { fetchProducts() }, [fetchProducts])
 
-  const companies = [...new Set(products.map(p => p.company).filter(Boolean))].sort()
-  const categories = [...new Set(products.map(p => p.category).filter(Boolean))].sort()
+  const companies = Array.from(
+  new Set(products.map(p => p.company).filter(Boolean))
+  ).sort()
+  const categories = Array.from(
+  new Set(products.map(p => p.category).filter(Boolean))
+  ).sort()
 
   const filtered = products.filter(p => {
     if (filterCompany && p.company !== filterCompany) return false
