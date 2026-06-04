@@ -29,26 +29,15 @@ export async function POST(req: NextRequest) {
     }
 
     const { data: user, error } = await supabaseAdmin
-  .from('users')
-  .select('id, name, email, password_hash, role, is_active')
-  .eq('email', email.toLowerCase().trim())
-  .single()
+      .from('users')
+      .select('id, name, email, password_hash, role, is_active')
+      .eq('email', email.toLowerCase().trim())
+      .single()
 
-console.log("Query Error:", error)
-console.log("User Found:", !!user)
+    if (error || !user || !user.is_active) return fail()
 
-if (user) {
-  console.log("Email:", user.email)
-  console.log("Active:", user.is_active)
-}
-
-if (error || !user || !user.is_active) return fail()
-
-const valid = await verifyPassword(password, user.password_hash)
-
-console.log("Password Valid:", valid)
-
-if (!valid) return fail()
+    const valid = await verifyPassword(password, user.password_hash)
+    if (!valid) return fail()
 
     attempts.delete(ip)
 

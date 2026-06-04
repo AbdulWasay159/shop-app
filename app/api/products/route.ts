@@ -6,6 +6,7 @@ import { z } from 'zod'
 const ProductSchema = z.object({
   name: z.string().min(1).max(255),
   sku: z.string().max(100).optional().nullable(),
+  company: z.string().max(100).optional().nullable(),
   category: z.string().max(100).optional().nullable(),
   mrp: z.number().min(0).default(0),
   purchase_price: z.number().min(0),
@@ -23,12 +24,14 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const search = searchParams.get('search') ?? ''
   const category = searchParams.get('category') ?? ''
+  const company = searchParams.get('company') ?? ''
   const lowStock = searchParams.get('low_stock') === 'true'
 
   let query = supabaseAdmin.from('products').select('*').eq('is_active', true).order('name')
 
   if (search) query = query.ilike('name', `%${search}%`)
   if (category) query = query.eq('category', category)
+  if (company) query = query.eq('company', company)
   if (lowStock) query = query.filter('quantity', 'lte', 10)
 
   const { data, error } = await query
@@ -43,7 +46,6 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
     const validated = ProductSchema.parse(body)
-    // selling_price auto-calculated by DB trigger
     const { data, error } = await supabaseAdmin.from('products').insert(validated).select().single()
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ product: data }, { status: 201 })

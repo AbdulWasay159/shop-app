@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback } from 'react'
 const currency = process.env.NEXT_PUBLIC_CURRENCY_SYMBOL || '₹'
 
 interface Product {
-  id: string; name: string; sku: string; category: string
+  id: string; name: string; sku: string; company: string; category: string
   mrp: number; purchase_price: number; profit_percentage: number; selling_price: number
   quantity: number; low_stock_threshold: number; unit: string; description: string
 }
@@ -30,7 +30,8 @@ function Modal({ open, onClose, title, children }: any) {
 
 function ProductForm({ initial, onSave, onClose }: { initial?: Product; onSave: (data: any) => void; onClose: () => void }) {
   const [form, setForm] = useState({
-    name: initial?.name ?? '', sku: initial?.sku ?? '', category: initial?.category ?? '',
+    name: initial?.name ?? '', sku: initial?.sku ?? '',
+    company: initial?.company ?? '', category: initial?.category ?? '',
     mrp: initial?.mrp ?? 0, purchase_price: initial?.purchase_price ?? 0,
     profit_percentage: initial?.profit_percentage ?? 20,
     quantity: initial?.quantity ?? 0, low_stock_threshold: initial?.low_stock_threshold ?? 10,
@@ -38,9 +39,7 @@ function ProductForm({ initial, onSave, onClose }: { initial?: Product; onSave: 
     selling_price: initial?.selling_price ?? 0,
   })
   const [loading, setLoading] = useState(false)
-
   const sellingPrice = form.purchase_price + (form.purchase_price * form.profit_percentage / 100)
-
   const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }))
 
   async function handleSubmit(e: React.FormEvent) {
@@ -55,15 +54,23 @@ function ProductForm({ initial, onSave, onClose }: { initial?: Product; onSave: 
       <div className="grid grid-cols-2 gap-3">
         <div className="col-span-2">
           <label className="label">Product Name *</label>
-          <input className="input" value={form.name} onChange={e => set('name', e.target.value)} required placeholder="e.g. Basmati Rice 1kg" />
+          <input className="input" value={form.name} onChange={e => set('name', e.target.value)} required placeholder="e.g. Single Socket Pipe 10ft" />
+        </div>
+        <div>
+          <label className="label">Company / Brand</label>
+          <input className="input" value={form.company} onChange={e => set('company', e.target.value)} placeholder="e.g. Sudhakar, Aashirwaad" />
+        </div>
+        <div>
+          <label className="label">Category</label>
+          <input className="input" value={form.category} onChange={e => set('category', e.target.value)} placeholder="e.g. Pipes & Fittings" />
         </div>
         <div>
           <label className="label">SKU / Barcode</label>
           <input className="input" value={form.sku} onChange={e => set('sku', e.target.value)} placeholder="Optional" />
         </div>
         <div>
-          <label className="label">Category</label>
-          <input className="input" value={form.category} onChange={e => set('category', e.target.value)} placeholder="e.g. Groceries" />
+          <label className="label">Description / Spec</label>
+          <input className="input" value={form.description} onChange={e => set('description', e.target.value)} placeholder='e.g. 3/4"' />
         </div>
         <div>
           <label className="label">MRP ({currency})</label>
@@ -79,9 +86,7 @@ function ProductForm({ initial, onSave, onClose }: { initial?: Product; onSave: 
         </div>
         <div>
           <label className="label">Selling Price ({currency})</label>
-          <div className="input bg-slate-700/50 text-brand-400 font-bold font-mono">
-            {sellingPrice.toFixed(2)}
-          </div>
+          <div className="input bg-slate-700/50 text-brand-400 font-bold font-mono">{sellingPrice.toFixed(2)}</div>
           <p className="text-xs text-slate-500 mt-1">Auto-calculated</p>
         </div>
         <div>
@@ -91,16 +96,12 @@ function ProductForm({ initial, onSave, onClose }: { initial?: Product; onSave: 
         <div>
           <label className="label">Unit</label>
           <select className="input" value={form.unit} onChange={e => set('unit', e.target.value)}>
-            {['pcs', 'kg', 'g', 'litre', 'ml', 'pack', 'box', 'dozen', 'pair'].map(u => <option key={u}>{u}</option>)}
+            {['pcs', 'kg', 'g', 'litre', 'ml', 'pack', 'box', 'dozen', 'pair', 'ft', 'mtr'].map(u => <option key={u}>{u}</option>)}
           </select>
         </div>
         <div>
           <label className="label">Low Stock Alert</label>
           <input className="input" type="number" min="0" value={form.low_stock_threshold} onChange={e => set('low_stock_threshold', parseInt(e.target.value) || 0)} />
-        </div>
-        <div className="col-span-2">
-          <label className="label">Description</label>
-          <textarea className="input resize-none" rows={2} value={form.description} onChange={e => set('description', e.target.value)} />
         </div>
       </div>
       <div className="flex gap-3 pt-2">
@@ -113,10 +114,18 @@ function ProductForm({ initial, onSave, onClose }: { initial?: Product; onSave: 
   )
 }
 
+const COMPANY_COLORS: Record<string, string> = {
+  'Sudhakar': 'bg-orange-500/20 text-orange-300 border-orange-500/30',
+  'Aashirwaad': 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+  'General': 'bg-blue-500/20 text-blue-300 border-blue-500/30',
+}
+
 export default function InventoryPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [filterCompany, setFilterCompany] = useState('')
+  const [filterCategory, setFilterCategory] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<Product | undefined>()
   const [importing, setImporting] = useState(false)
@@ -134,6 +143,15 @@ export default function InventoryPage() {
 
   useEffect(() => { fetchProducts() }, [fetchProducts])
 
+  const companies = [...new Set(products.map(p => p.company).filter(Boolean))].sort()
+  const categories = [...new Set(products.map(p => p.category).filter(Boolean))].sort()
+
+  const filtered = products.filter(p => {
+    if (filterCompany && p.company !== filterCompany) return false
+    if (filterCategory && p.category !== filterCategory) return false
+    return true
+  })
+
   async function handleSave(form: any) {
     const method = editing ? 'PUT' : 'POST'
     const url = editing ? `/api/products/${editing.id}` : '/api/products'
@@ -142,8 +160,8 @@ export default function InventoryPage() {
     else { const d = await res.json(); showToast(d.error || 'Error saving') }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm('Delete this product?')) return
+  async function handleDelete(id: string, name: string) {
+    if (!confirm(`Delete "${name}"?\nThis cannot be undone.`)) return
     const res = await fetch(`/api/products/${id}`, { method: 'DELETE' })
     if (res.ok) { fetchProducts(); showToast('Product deleted') }
   }
@@ -171,7 +189,6 @@ export default function InventoryPage() {
 
   return (
     <div className="space-y-6">
-      {/* Toast */}
       {toast && (
         <div className="fixed top-4 right-4 z-50 bg-brand-600 text-white px-4 py-3 rounded-xl shadow-xl text-sm font-medium animate-slide-up">
           {toast}
@@ -181,7 +198,7 @@ export default function InventoryPage() {
       <div className="page-header flex-wrap gap-3">
         <div>
           <h1 className="page-title">Inventory</h1>
-          <p className="text-slate-400 text-sm">{products.length} products · {lowStockCount} low stock</p>
+          <p className="text-slate-400 text-sm">{filtered.length} of {products.length} products · {lowStockCount} low stock</p>
         </div>
         <div className="flex gap-2 flex-wrap">
           <label className="btn-secondary cursor-pointer">
@@ -202,12 +219,27 @@ export default function InventoryPage() {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative max-w-md">
-        <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-        </svg>
-        <input className="input pl-9" placeholder="Search products..." value={search} onChange={e => setSearch(e.target.value)} />
+      {/* Filters */}
+      <div className="flex flex-wrap gap-3">
+        <div className="relative flex-1 min-w-[200px] max-w-sm">
+          <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input className="input pl-9" placeholder="Search products..." value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        <select className="input w-auto" value={filterCompany} onChange={e => setFilterCompany(e.target.value)}>
+          <option value="">All Companies</option>
+          {companies.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <select className="input w-auto" value={filterCategory} onChange={e => setFilterCategory(e.target.value)}>
+          <option value="">All Categories</option>
+          {categories.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+        {(filterCompany || filterCategory) && (
+          <button onClick={() => { setFilterCompany(''); setFilterCategory('') }} className="btn-secondary py-2 px-3 text-xs">
+            Clear Filters
+          </button>
+        )}
       </div>
 
       {/* Table */}
@@ -217,7 +249,7 @@ export default function InventoryPage() {
             <thead>
               <tr>
                 <th>Product</th>
-                <th>SKU</th>
+                <th>Company</th>
                 <th>Category</th>
                 <th>Purchase</th>
                 <th>Profit%</th>
@@ -230,15 +262,22 @@ export default function InventoryPage() {
             <tbody>
               {loading ? (
                 <tr><td colSpan={9} className="text-center py-12 text-slate-500">Loading...</td></tr>
-              ) : products.length === 0 ? (
+              ) : filtered.length === 0 ? (
                 <tr><td colSpan={9} className="text-center py-12 text-slate-500">No products found</td></tr>
-              ) : products.map(p => (
+              ) : filtered.map(p => (
                 <tr key={p.id}>
                   <td>
                     <div className="font-medium text-slate-200">{p.name}</div>
-                    {p.description && <div className="text-xs text-slate-500 truncate max-w-[180px]">{p.description}</div>}
+                    {p.description && <div className="text-xs text-slate-500">{p.description}</div>}
+                    {p.sku && <div className="text-xs text-slate-600 font-mono">#{p.sku}</div>}
                   </td>
-                  <td className="font-mono text-xs text-slate-400">{p.sku || '—'}</td>
+                  <td>
+                    {p.company ? (
+                      <span className={`badge border text-xs ${COMPANY_COLORS[p.company] ?? 'bg-slate-700 text-slate-300'}`}>
+                        {p.company}
+                      </span>
+                    ) : '—'}
+                  </td>
                   <td>{p.category ? <span className="badge badge-blue">{p.category}</span> : '—'}</td>
                   <td className="font-mono text-sm">{currency}{p.purchase_price?.toFixed(2)}</td>
                   <td className="text-emerald-400 font-mono text-sm">{p.profit_percentage}%</td>
@@ -251,10 +290,12 @@ export default function InventoryPage() {
                   </td>
                   <td>
                     <div className="flex gap-1">
-                      <button onClick={() => { setEditing(p); setModalOpen(true) }} className="p-1.5 rounded-lg text-slate-400 hover:text-brand-400 hover:bg-brand-500/10 transition-colors">
+                      <button onClick={() => { setEditing(p); setModalOpen(true) }} title="Edit"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-brand-400 hover:bg-brand-500/10 transition-colors">
                         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                       </button>
-                      <button onClick={() => handleDelete(p.id)} className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors">
+                      <button onClick={() => handleDelete(p.id, p.name)} title="Delete"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors">
                         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                       </button>
                     </div>
